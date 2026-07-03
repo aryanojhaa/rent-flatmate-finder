@@ -1,0 +1,153 @@
+### ==========================================
+### RENT & FLATMATE FINDER - REST API TEST RUN
+### ==========================================
+
+@baseUrl = http://localhost:5000/api
+
+### 1. Register a Tenant User
+# @name registerTenant
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Jane Tenant",
+  "email": "jane.tenant@example.com",
+  "password": "Password123!",
+  "role": "tenant"
+}
+
+### 2. Login Tenant User (returns token)
+# @name loginTenant
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "jane.tenant@example.com",
+  "password": "Password123!"
+}
+
+@tenantToken = {{loginTenant.response.body.token}}
+
+### 3. Create Tenant Profile (Tenant Auth Required)
+POST {{baseUrl}}/profiles
+Authorization: Bearer {{tenantToken}}
+Content-Type: application/json
+
+{
+  "preferredLocation": "Downtown Manhattan",
+  "budgetMin": 1500,
+  "budgetMax": 2500,
+  "moveInDate": "2026-08-01T00:00:00.000Z"
+}
+
+### 4. Register an Owner User
+# @name registerOwner
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "John Owner",
+  "email": "john.owner@example.com",
+  "password": "Password123!",
+  "role": "owner"
+}
+
+### 5. Login Owner User
+# @name loginOwner
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "john.owner@example.com",
+  "password": "Password123!"
+}
+
+@ownerToken = {{loginOwner.response.body.token}}
+
+### 6. Create Listing (Owner Auth Required)
+# @name createListing
+POST {{baseUrl}}/listings
+Authorization: Bearer {{ownerToken}}
+Content-Type: application/json
+
+{
+  "location": "Downtown Manhattan",
+  "rent": 2200,
+  "availableFrom": "2026-07-15T00:00:00.000Z",
+  "roomType": "Private Room",
+  "furnishStatus": "Fully Furnished"
+}
+
+@listingId = {{createListing.response.body.listing._id}}
+
+### 7. Create Another Listing (Owner Auth Required - Low Match Budget)
+# @name createListingLowMatch
+POST {{baseUrl}}/listings
+Authorization: Bearer {{ownerToken}}
+Content-Type: application/json
+
+{
+  "location": "Downtown Manhattan",
+  "rent": 4000,
+  "availableFrom": "2026-07-20T00:00:00.000Z",
+  "roomType": "Penthouse",
+  "furnishStatus": "Unfurnished"
+}
+
+@listingIdLowMatch = {{createListingLowMatch.response.body.listing._id}}
+
+### 8. Search Listings (Public/Tenant Endpoint)
+# Filters: location="manhattan", budget range: 1000 - 3000
+GET {{baseUrl}}/listings?location=manhattan&budgetMin=1000&budgetMax=3000
+Content-Type: application/json
+
+### 9. Send Interest Request (Tenant Auth Required)
+# This computes compatibility score (fallback/LLM) and triggers owner email if >80
+# @name sendInterest
+POST {{baseUrl}}/interests
+Authorization: Bearer {{tenantToken}}
+Content-Type: application/json
+
+{
+  "listingId": "{{listingId}}"
+}
+
+@interestId = {{sendInterest.response.body.interest._id}}
+
+### 10. Send Interest Request for Low Match Listing (Tenant Auth Required)
+# This will calculate a score of 30, so no high compatibility email is triggered
+POST {{baseUrl}}/interests
+Authorization: Bearer {{tenantToken}}
+Content-Type: application/json
+
+{
+  "listingId": "{{listingIdLowMatch}}"
+}
+
+### 11. View Interests Dashboard (Tenant)
+GET {{baseUrl}}/interests
+Authorization: Bearer {{tenantToken}}
+
+### 12. View Interests Dashboard (Owner)
+GET {{baseUrl}}/interests
+Authorization: Bearer {{ownerToken}}
+
+### 13. Owner Accepts Interest Request (Owner Auth Required)
+# This updates interest status to 'accepted' and triggers tenant status email
+# Enables joining socket.io room `interestId`
+PUT {{baseUrl}}/interests/{{interestId}}
+Authorization: Bearer {{ownerToken}}
+Content-Type: application/json
+
+{
+  "status": "accepted"
+}
+
+### 14. Get Chat Messages History
+GET {{baseUrl}}/chats/{{interestId}}/messages
+Authorization: Bearer {{tenantToken}}
+
+### 15. Owner Marks Listing as Filled (Owner Auth Required)
+# Hides listing from future search/GET listings
+PUT {{baseUrl}}/listings/{{listingId}}/fill
+Authorization: Bearer {{ownerToken}}
